@@ -1,0 +1,6 @@
+config {
+  type: "declaration",
+  schema: "meta",
+  name: "etl_load_audit",
+  description: "Audyt procesów ETL zapisywany przez DAG-i Airflow."
+}

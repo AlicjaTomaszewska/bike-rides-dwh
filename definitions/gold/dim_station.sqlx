@@ -1,0 +1,63 @@
+config {
+  type: "table",
+  schema: "gold",
+  description: "Wymiar stacji (SCD typu 1: najnowsza nazwa i współrzędne). Używany w roli stacji początkowej i końcowej.",
+  columns: {
+    station_key: "Klucz zastępczy (hash identyfikatora źródłowego)",
+    source_station_id: "Identyfikator stacji w źródle",
+    station_name: "Najnowsza nazwa stacji",
+    name_variants: "Liczba różnych nazw stacji w historii",
+    station_location_status: "Kompletność lokalizacji"
+  },
+  assertions: {
+    uniqueKey: ["station_key"],
+    nonNull: ["station_key", "source_station_id"]
+  }
+}
+
+WITH sightings AS (
+  SELECT start_station_id AS station_id, start_station_name AS station_name,
+         start_latitude AS latitude, start_longitude AS longitude, start_datetime AS seen_at
+  FROM ${ref("trips_clean")}
+  UNION ALL
+  SELECT end_station_id, end_station_name, end_latitude, end_longitude, end_datetime
+  FROM ${ref("trips_clean")}
+),
+
+latest_name AS (
+  SELECT station_id, station_name
+  FROM sightings
+  WHERE station_name IS NOT NULL
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY station_id ORDER BY seen_at DESC) = 1
+),
+
+latest_location AS (
+  SELECT station_id, latitude, longitude
+  FROM sightings
+  WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY station_id ORDER BY seen_at DESC) = 1
+),
+
+history AS (
+  SELECT
+    station_id,
+    MIN(DATE(seen_at)) AS first_seen_date,
+    MAX(DATE(seen_at)) AS last_seen_date,
+    COUNT(DISTINCT station_name) AS name_variants
+  FROM sightings
+  GROUP BY station_id
+)
+
+SELECT
+  ${keys.stationKey("h.station_id")} AS station_key,
+  h.station_id AS source_station_id,
+  IFNULL(n.station_name, CONCAT('Stacja ', CAST(h.station_id AS STRING))) AS station_name,
+  l.latitude,
+  l.longitude,
+  IF(l.latitude IS NULL, 'Brak lokalizacji', 'Kompletna') AS station_location_status,
+  h.first_seen_date,
+  h.last_seen_date,
+  h.name_variants
+FROM history AS h
+LEFT JOIN latest_name AS n USING (station_id)
+LEFT JOIN latest_location AS l USING (station_id)

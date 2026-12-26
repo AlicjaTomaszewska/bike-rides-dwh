@@ -1,0 +1,63 @@
+config {
+  type: "view",
+  schema: "semantic",
+  description: "Model semantyczny: jeden wiersz na przejazd, fakt połączony ze wszystkimi wymiarami, nazwy biznesowe. Podstawa wszystkich martów.",
+  columns: {
+    czas_przejazdu_min: "Czas przejazdu w minutach (z dat rozpoczęcia i zakończenia)",
+    dystans_km_w_linii_prostej: "Odległość między stacjami w linii prostej, nie rzeczywista trasa",
+    typ_uzytkownika: "Abonent / Klient okazjonalny / Użytkownik zależny",
+    pora_dnia: "Noc (0-5), Poranek (6-9), Dzień (10-15), Popołudnie (16-19), Wieczór (20-23)"
+  }
+}
+
+SELECT
+  f.trip_id AS id_przejazdu,
+  f.start_datetime AS czas_rozpoczecia,
+  f.end_datetime AS czas_zakonczenia,
+
+  ds.full_date AS data_rozpoczecia,
+  ds.year AS rok,
+  ds.quarter AS kwartal,
+  ds.month AS miesiac,
+  ds.month_name AS nazwa_miesiaca,
+  ds.year_month AS rok_miesiac,
+  ds.day_of_week AS dzien_tygodnia_nr,
+  ds.day_name AS dzien_tygodnia,
+  ds.is_weekend AS czy_weekend,
+  ds.season AS sezon,
+  de.full_date AS data_zakonczenia,
+
+  t.time_key AS godzina_rozpoczecia,
+  t.part_of_day AS pora_dnia,
+  t.part_of_day_order AS pora_dnia_kolejnosc,
+  t.is_peak_hour AS czy_godzina_szczytu,
+
+  ss.source_station_id AS id_stacji_poczatkowej,
+  ss.station_name AS stacja_poczatkowa,
+  ss.latitude AS stacja_poczatkowa_szerokosc,
+  ss.longitude AS stacja_poczatkowa_dlugosc,
+  es.source_station_id AS id_stacji_koncowej,
+  es.station_name AS stacja_koncowa,
+  es.latitude AS stacja_koncowa_szerokosc,
+  es.longitude AS stacja_koncowa_dlugosc,
+
+  r.user_type_label AS typ_uzytkownika,
+  r.gender_label AS plec,
+  r.age_group AS grupa_wiekowa,
+  r.age_group_order AS grupa_wiekowa_kolejnosc,
+  r.demographics_available AS czy_dane_demograficzne,
+
+  b.bike_id AS id_roweru,
+
+  f.duration_seconds / 60 AS czas_przejazdu_min,
+  f.distance_km_straight AS dystans_km_w_linii_prostej,
+  f.rider_age_at_trip AS wiek_uzytkownika,
+  f.is_round_trip AS czy_przejazd_okrezny
+FROM ${ref("fact_trip")} AS f
+JOIN ${ref("dim_date")} AS ds ON f.start_date_key = ds.date_key
+JOIN ${ref("dim_date")} AS de ON f.end_date_key = de.date_key
+JOIN ${ref("dim_time")} AS t ON f.start_time_key = t.time_key
+JOIN ${ref("dim_station")} AS ss ON f.start_station_key = ss.station_key
+JOIN ${ref("dim_station")} AS es ON f.end_station_key = es.station_key
+JOIN ${ref("dim_rider_profile")} AS r ON f.rider_profile_key = r.rider_profile_key
+JOIN ${ref("dim_bike")} AS b ON f.bike_key = b.bike_key

@@ -1,0 +1,25 @@
+config {
+  type: "table",
+  schema: "gold",
+  description: "Wymiar profilu użytkownika (typ użytkownika × płeć × grupa wiekowa). Źródło nie ma identyfikatora osoby, więc modelujemy kombinacje cech, a nie osoby.",
+  columns: {
+    rider_profile_key: "Klucz zastępczy (hash kombinacji cech)",
+    user_type: "Typ użytkownika w źródle: Subscriber / Customer / Dependent",
+    demographics_available: "Czy znane są płeć i wiek (tylko abonenci)"
+  },
+  assertions: {
+    uniqueKey: ["rider_profile_key"],
+    nonNull: ["rider_profile_key", "user_type", "age_group"]
+  }
+}
+
+SELECT DISTINCT
+  ${keys.riderProfileKey("user_type", "gender", "age_group")} AS rider_profile_key,
+  user_type,
+  ${rules.userTypeLabel("user_type")} AS user_type_label,
+  IFNULL(gender, 'Unknown') AS gender,
+  ${rules.genderLabel("gender")} AS gender_label,
+  age_group,
+  ${rules.ageGroupOrder("age_group")} AS age_group_order,
+  gender IS NOT NULL AND age_group != '${rules.NO_DATA}' AS demographics_available
+FROM ${ref("trips_clean")}

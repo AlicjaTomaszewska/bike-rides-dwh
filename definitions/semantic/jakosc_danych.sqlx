@@ -1,0 +1,50 @@
+config {
+  type: "table",
+  schema: "semantic",
+  description: "Pytanie 11: jakość danych wg miesiąca źródłowego - odrzucenia wg powodu i ostrzeżenia (rekordy zachowane, ale oflagowane).",
+  columns: {
+    typ_problemu: "Odrzucenie (rekord w kwarantannie) lub Ostrzeżenie (rekord zachowany)",
+    udzial_proc: "Procent rekordów miesiąca, których dotyczy problem"
+  },
+  assertions: { nonNull: ["miesiac_zrodlowy", "typ_problemu", "problem"] }
+}
+
+WITH miesiace AS (
+  SELECT source_month, COUNT(*) AS liczba_rekordow_miesiaca
+  FROM ${ref("trips_validated")}
+  GROUP BY 1
+),
+problemy AS (
+  SELECT source_month, 'Odrzucenie' AS typ_problemu,
+         ${rules.labelCase("reject_reason", rules.REJECT_REASONS)} AS problem,
+         COUNT(*) AS liczba_rekordow
+  FROM ${ref("trips_validated")}
+  WHERE reject_reason IS NOT NULL
+  GROUP BY ALL
+  ${Object.entries(rules.WARNINGS).map(([flag, label]) => `
+  UNION ALL
+  SELECT source_month, 'Ostrzeżenie', '${label}', COUNTIF(${flag})
+  FROM ${ref("trips_validated")}
+  WHERE reject_reason IS NULL
+  GROUP BY source_month`).join("")}
+  UNION ALL
+  SELECT source_month, 'Ostrzeżenie', 'Brak danych demograficznych', COUNTIF(gender IS NULL OR birth_year IS NULL)
+  FROM ${ref("trips_validated")}
+  WHERE reject_reason IS NULL
+  GROUP BY source_month
+  UNION ALL
+  SELECT source_month, 'Poprawny', 'Rekord poprawny', COUNT(*)
+  FROM ${ref("trips_validated")}
+  WHERE reject_reason IS NULL
+  GROUP BY source_month
+)
+SELECT
+  p.source_month AS miesiac_zrodlowy,
+  EXTRACT(YEAR FROM p.source_month) AS rok,
+  p.typ_problemu,
+  p.problem,
+  p.liczba_rekordow,
+  m.liczba_rekordow_miesiaca,
+  ROUND(100 * p.liczba_rekordow / m.liczba_rekordow_miesiaca, 3) AS udzial_proc
+FROM problemy AS p
+JOIN miesiace AS m USING (source_month)

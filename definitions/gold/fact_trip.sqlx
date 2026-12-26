@@ -1,0 +1,66 @@
+config {
+  type: "incremental",
+  schema: "gold",
+  uniqueKey: ["trip_id"],
+  dependencies: ["dim_date", "dim_time", "dim_station", "dim_bike", "dim_rider_profile"],
+  bigquery: {
+    partitionBy: "DATE_TRUNC(start_date, MONTH)",
+    clusterBy: ["start_station_key", "end_station_key"]
+  },
+  description: "Tabela faktów - jeden wiersz na przejazd.",
+  columns: {
+    trip_id: "Identyfikator przejazdu ze źródła",
+    start_date_key: "Klucz dim_date - data rozpoczęcia",
+    end_date_key: "Klucz dim_date - data zakończenia",
+    start_time_key: "Klucz dim_time - godzina rozpoczęcia",
+    end_time_key: "Klucz dim_time - godzina zakończenia",
+    start_station_key: "Klucz dim_station - stacja początkowa",
+    end_station_key: "Klucz dim_station - stacja końcowa",
+    rider_profile_key: "Klucz dim_rider_profile",
+    bike_key: "Klucz dim_bike",
+    duration_seconds: "Miara: czas przejazdu wyliczony z dat",
+    source_duration_seconds: "Miara: czas przejazdu podany w źródle",
+    rider_age_at_trip: "Miara: wiek użytkownika w roku przejazdu (tylko abonenci)",
+    distance_km_straight: "Miara: odległość między stacjami w linii prostej (nie jest to rzeczywista trasa)",
+    is_round_trip: "Przejazd kończy się na stacji początkowej",
+    etl_batch_id: "Identyfikator procesu ładowania",
+    source_loaded_at: "Czas załadowania rekordu do bronze",
+    dw_loaded_at: "Czas załadowania do hurtowni"
+  },
+  assertions: {
+    uniqueKey: ["trip_id"],
+    nonNull: ["trip_id", "start_date_key", "end_date_key", "start_time_key", "start_station_key",
+              "end_station_key", "rider_profile_key", "bike_key", "duration_seconds"],
+    rowConditions: [
+      `duration_seconds BETWEEN 0 AND ${rules.MAX_TRIP_SECONDS}`,
+      "end_date_key >= start_date_key",
+      "distance_km_straight IS NULL OR distance_km_straight < 100"
+    ]
+  }
+}
+
+SELECT
+  trip_id,
+  start_datetime,
+  end_datetime,
+  DATE(start_datetime) AS start_date,
+  ${keys.dateKey("DATE(start_datetime)")} AS start_date_key,
+  ${keys.dateKey("DATE(end_datetime)")} AS end_date_key,
+  EXTRACT(HOUR FROM start_datetime) AS start_time_key,
+  EXTRACT(HOUR FROM end_datetime) AS end_time_key,
+  ${keys.stationKey("start_station_id")} AS start_station_key,
+  ${keys.stationKey("end_station_id")} AS end_station_key,
+  ${keys.riderProfileKey("user_type", "gender", "age_group")} AS rider_profile_key,
+  ${keys.bikeKey("bike_id")} AS bike_key,
+  duration_seconds,
+  source_duration_seconds,
+  age_at_trip AS rider_age_at_trip,
+  ROUND(ST_DISTANCE(ST_GEOGPOINT(start_longitude, start_latitude),
+                    ST_GEOGPOINT(end_longitude, end_latitude)) / 1000, 3) AS distance_km_straight,
+  start_station_id = end_station_id AS is_round_trip,
+  etl_batch_id,
+  source_loaded_at,
+  CURRENT_TIMESTAMP() AS dw_loaded_at
+FROM ${ref("trips_clean")}
+${when(incremental(),
+  `WHERE source_loaded_at > (SELECT IFNULL(MAX(source_loaded_at), TIMESTAMP '1970-01-01') FROM ${self()})`)}

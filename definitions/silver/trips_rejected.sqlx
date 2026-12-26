@@ -1,0 +1,15 @@
+config {
+  type: "view",
+  schema: "silver",
+  description: "Silver: kwarantanna - rekordy odrzucone przez walidację wraz z powodem.",
+  assertions: {
+    nonNull: ["reject_reason"]
+  }
+}
+
+SELECT
+  reject_reason,
+  ${rules.labelCase("reject_reason", rules.REJECT_REASONS)} AS reject_reason_label,
+  * EXCEPT (reject_reason)
+FROM ${ref("trips_validated")}
+WHERE reject_reason IS NOT NULL

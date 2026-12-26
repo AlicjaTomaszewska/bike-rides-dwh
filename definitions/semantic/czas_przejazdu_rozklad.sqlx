@@ -1,0 +1,16 @@
+config {
+  type: "table",
+  schema: "semantic",
+  description: "Pytanie 7: rozkład czasu przejazdu w przedziałach (histogram).",
+  assertions: { nonNull: ["przedzial_czasu"] }
+}
+
+SELECT
+  rok,
+  typ_uzytkownika,
+  czy_weekend,
+  ${rules.durationBucket("czas_przejazdu_min")} AS przedzial_czasu,
+  ${rules.durationBucketOrder("czas_przejazdu_min")} AS przedzial_czasu_kolejnosc,
+  ${measures.select("liczba_przejazdow")}
+FROM ${ref("przejazdy")}
+GROUP BY ALL

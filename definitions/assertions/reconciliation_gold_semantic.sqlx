@@ -1,0 +1,16 @@
+config {
+  type: "assertion",
+  description: "Marty semantyczne sumują się do liczby przejazdów w fact_trip (żaden przejazd nie ginie na złączeniach z wymiarami)."
+}
+
+WITH totals AS (
+  SELECT 'fact_trip' AS source, COUNT(*) AS trips FROM ${ref("fact_trip")}
+  UNION ALL SELECT 'popyt_dzienny', SUM(liczba_przejazdow) FROM ${ref("popyt_dzienny")}
+  UNION ALL SELECT 'popyt_godzinowy', SUM(liczba_przejazdow) FROM ${ref("popyt_godzinowy")}
+  UNION ALL SELECT 'trasy', SUM(liczba_przejazdow) FROM ${ref("trasy")}
+  UNION ALL SELECT 'demografia', SUM(liczba_przejazdow) FROM ${ref("demografia")}
+  UNION ALL SELECT 'flota', SUM(liczba_przejazdow) FROM ${ref("flota")}
+)
+SELECT source, trips, (SELECT trips FROM totals WHERE source = 'fact_trip') AS fact_trips
+FROM totals
+WHERE trips != (SELECT trips FROM totals WHERE source = 'fact_trip')

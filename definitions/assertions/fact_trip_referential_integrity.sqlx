@@ -1,0 +1,32 @@
+config {
+  type: "assertion",
+  description: "Każdy klucz obcy w fact_trip ma odpowiadający wiersz w wymiarze."
+}
+
+SELECT 'start_date_key' AS foreign_key, CAST(f.start_date_key AS STRING) AS missing_value, COUNT(*) AS trips
+FROM ${ref("fact_trip")} f LEFT JOIN ${ref("dim_date")} d ON f.start_date_key = d.date_key
+WHERE d.date_key IS NULL GROUP BY 1, 2
+UNION ALL
+SELECT 'end_date_key', CAST(f.end_date_key AS STRING), COUNT(*)
+FROM ${ref("fact_trip")} f LEFT JOIN ${ref("dim_date")} d ON f.end_date_key = d.date_key
+WHERE d.date_key IS NULL GROUP BY 1, 2
+UNION ALL
+SELECT 'start_time_key', CAST(f.start_time_key AS STRING), COUNT(*)
+FROM ${ref("fact_trip")} f LEFT JOIN ${ref("dim_time")} t ON f.start_time_key = t.time_key
+WHERE t.time_key IS NULL GROUP BY 1, 2
+UNION ALL
+SELECT 'start_station_key', CAST(f.start_station_key AS STRING), COUNT(*)
+FROM ${ref("fact_trip")} f LEFT JOIN ${ref("dim_station")} s ON f.start_station_key = s.station_key
+WHERE s.station_key IS NULL GROUP BY 1, 2
+UNION ALL
+SELECT 'end_station_key', CAST(f.end_station_key AS STRING), COUNT(*)
+FROM ${ref("fact_trip")} f LEFT JOIN ${ref("dim_station")} s ON f.end_station_key = s.station_key
+WHERE s.station_key IS NULL GROUP BY 1, 2
+UNION ALL
+SELECT 'rider_profile_key', CAST(f.rider_profile_key AS STRING), COUNT(*)
+FROM ${ref("fact_trip")} f LEFT JOIN ${ref("dim_rider_profile")} r ON f.rider_profile_key = r.rider_profile_key
+WHERE r.rider_profile_key IS NULL GROUP BY 1, 2
+UNION ALL
+SELECT 'bike_key', CAST(f.bike_key AS STRING), COUNT(*)
+FROM ${ref("fact_trip")} f LEFT JOIN ${ref("dim_bike")} b ON f.bike_key = b.bike_key
+WHERE b.bike_key IS NULL GROUP BY 1, 2

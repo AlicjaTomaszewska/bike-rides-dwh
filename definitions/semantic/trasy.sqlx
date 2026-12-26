@@ -1,0 +1,26 @@
+config {
+  type: "table",
+  schema: "semantic",
+  description: "Pytanie 5: najczęstsze trasy (pary stacji) i ich zależność od pory dnia.",
+  bigquery: { clusterBy: ["rok", "pora_dnia"] },
+  assertions: { nonNull: ["id_stacji_poczatkowej", "id_stacji_koncowej"] }
+}
+
+SELECT
+  rok,
+  pora_dnia,
+  pora_dnia_kolejnosc,
+  typ_uzytkownika,
+  id_stacji_poczatkowej,
+  stacja_poczatkowa,
+  stacja_poczatkowa_szerokosc,
+  stacja_poczatkowa_dlugosc,
+  id_stacji_koncowej,
+  stacja_koncowa,
+  stacja_koncowa_szerokosc,
+  stacja_koncowa_dlugosc,
+  CONCAT(stacja_poczatkowa, ' → ', stacja_koncowa) AS trasa,
+  czy_przejazd_okrezny,
+  ${measures.select("liczba_przejazdow", "mediana_czasu_min", "sredni_dystans_km")}
+FROM ${ref("przejazdy")}
+GROUP BY ALL

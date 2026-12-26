@@ -1,0 +1,32 @@
+config {
+  type: "table",
+  schema: "semantic",
+  description: "Pytania 4 i 6: popularność stacji jako początku i końca przejazdu oraz saldo (nierównowaga) rowerów.",
+  columns: {
+    saldo_rowerow: "Zakończenia minus rozpoczęcia: > 0 rowery się gromadzą, < 0 stacja się opróżnia",
+    wskaznik_nierownowagi_proc: "Saldo jako procent wszystkich zdarzeń na stacji"
+  },
+  assertions: { nonNull: ["id_stacji", "rok", "typ_uzytkownika"] }
+}
+
+WITH zdarzenia AS (
+  SELECT rok, typ_uzytkownika, id_stacji_poczatkowej AS id_stacji, 1 AS start, 0 AS koniec
+  FROM ${ref("przejazdy")}
+  UNION ALL
+  SELECT rok, typ_uzytkownika, id_stacji_koncowej, 0, 1
+  FROM ${ref("przejazdy")}
+)
+SELECT
+  z.rok,
+  z.typ_uzytkownika,
+  z.id_stacji,
+  s.station_name AS stacja,
+  s.latitude AS szerokosc,
+  s.longitude AS dlugosc,
+  SUM(z.start) AS liczba_rozpoczec,
+  SUM(z.koniec) AS liczba_zakonczen,
+  SUM(z.koniec) - SUM(z.start) AS saldo_rowerow,
+  ROUND(100 * (SUM(z.koniec) - SUM(z.start)) / (SUM(z.koniec) + SUM(z.start)), 2) AS wskaznik_nierownowagi_proc
+FROM zdarzenia AS z
+JOIN ${ref("dim_station")} AS s ON s.source_station_id = z.id_stacji
+GROUP BY ALL

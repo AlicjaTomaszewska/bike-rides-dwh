@@ -1,0 +1,16 @@
+config {
+  type: "table",
+  schema: "semantic",
+  description: "Pytanie 10: wykorzystanie floty - przejazdy i czas jazdy na rower w każdym roku.",
+  assertions: { uniqueKey: ["rok", "id_roweru"] }
+}
+
+SELECT
+  rok,
+  id_roweru,
+  ${measures.select("liczba_przejazdow", "laczny_czas_h", "liczba_dni")},
+  COUNT(DISTINCT id_stacji_poczatkowej) AS liczba_stacji,
+  MIN(data_rozpoczecia) AS pierwsze_uzycie,
+  MAX(data_rozpoczecia) AS ostatnie_uzycie
+FROM ${ref("przejazdy")}
+GROUP BY ALL

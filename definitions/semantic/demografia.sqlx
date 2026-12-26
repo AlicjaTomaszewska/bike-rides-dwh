@@ -1,0 +1,20 @@
+config {
+  type: "table",
+  schema: "semantic",
+  description: "Pytanie 9: korzystanie z rowerów wg płci i grupy wiekowej (dane demograficzne mają tylko abonenci).",
+  assertions: { nonNull: ["plec", "grupa_wiekowa"] }
+}
+
+SELECT
+  rok,
+  typ_uzytkownika,
+  plec,
+  grupa_wiekowa,
+  grupa_wiekowa_kolejnosc,
+  czy_dane_demograficzne,
+  czy_weekend,
+  pora_dnia,
+  pora_dnia_kolejnosc,
+  ${measures.select("liczba_przejazdow", "sredni_czas_min", "mediana_czasu_min", "sredni_dystans_km")}
+FROM ${ref("przejazdy")}
+GROUP BY ALL

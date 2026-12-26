@@ -1,0 +1,22 @@
+config {
+  type: "table",
+  schema: "semantic",
+  description: "Pytania 1, 3, 8: trend i sezonowość, weekend vs dzień roboczy, typy użytkowników - liczba przejazdów dziennie.",
+  assertions: { nonNull: ["data_rozpoczecia", "typ_uzytkownika"] }
+}
+
+SELECT
+  data_rozpoczecia,
+  rok,
+  kwartal,
+  miesiac,
+  nazwa_miesiaca,
+  rok_miesiac,
+  dzien_tygodnia_nr,
+  dzien_tygodnia,
+  czy_weekend,
+  sezon,
+  typ_uzytkownika,
+  ${measures.select("liczba_przejazdow", "laczny_czas_h", "sredni_czas_min", "mediana_czasu_min")}
+FROM ${ref("przejazdy")}
+GROUP BY ALL

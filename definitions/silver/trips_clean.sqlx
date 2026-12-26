@@ -1,0 +1,18 @@
+config {
+  type: "view",
+  schema: "silver",
+  description: "Silver: przejazdy, które przeszły walidację - wejście do warstwy gold.",
+  assertions: {
+    uniqueKey: ["trip_id"],
+    nonNull: ["trip_id", "start_datetime", "end_datetime", "start_station_id", "end_station_id", "bike_id", "user_type"],
+    rowConditions: [
+      "end_datetime >= start_datetime",
+      `duration_seconds <= ${rules.MAX_TRIP_SECONDS}`,
+      `birth_year IS NULL OR age_at_trip BETWEEN ${rules.MIN_RIDER_AGE} AND ${rules.MAX_RIDER_AGE}`
+    ]
+  }
+}
+
+SELECT * EXCEPT (reject_reason, trip_id_raw)
+FROM ${ref("trips_validated")}
+WHERE reject_reason IS NULL

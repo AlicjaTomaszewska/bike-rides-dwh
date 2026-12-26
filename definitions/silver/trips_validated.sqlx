@@ -1,0 +1,124 @@
+config {
+  type: "incremental",
+  schema: "silver",
+  uniqueKey: ["row_id"],
+  bigquery: {
+    partitionBy: "DATE_TRUNC(source_month, MONTH)",
+    clusterBy: ["source_loaded_at", "reject_reason"]
+  },
+  description: "Silver: każdy rekord z bronze po typowaniu i walidacji. reject_reason IS NULL oznacza rekord poprawny; flagi is_* to ostrzeżenia, które nie odrzucają rekordu.",
+  columns: {
+    row_id: "Techniczny klucz rekordu (miesiąc źródłowy + trip_id + numer duplikatu)",
+    trip_id: "Identyfikator przejazdu ze źródła",
+    start_datetime: "Rozpoczęcie przejazdu (czas lokalny Chicago)",
+    end_datetime: "Zakończenie przejazdu (czas lokalny Chicago)",
+    duration_seconds: "Czas przejazdu wyliczony z dat",
+    source_duration_seconds: "Czas przejazdu podany w źródle",
+    birth_year: "Rok urodzenia; NULL gdy brak lub nieprawdopodobny",
+    age_at_trip: "Wiek użytkownika w roku przejazdu",
+    age_group: "Grupa wiekowa",
+    reject_reason: "Kod powodu odrzucenia; NULL dla rekordów poprawnych",
+    is_birth_year_invalid: "Rok urodzenia poza zakresem wieku 16-90 lat",
+    is_duration_mismatch: "Czas z dat różni się od czasu ze źródła o ponad 2 minuty",
+    is_missing_coordinates: "Brak współrzędnych stacji początkowej lub końcowej",
+    source_loaded_at: "Czas załadowania rekordu do bronze (znacznik przyrostu)"
+  },
+  assertions: {
+    uniqueKey: ["row_id"],
+    nonNull: ["row_id", "source_month", "etl_batch_id", "source_loaded_at"]
+  }
+}
+
+WITH src AS (
+  SELECT *
+  FROM ${ref("divvy_trips_raw")}
+  ${when(incremental(),
+    `WHERE _loaded_at > (SELECT IFNULL(MAX(source_loaded_at), TIMESTAMP '1970-01-01') FROM ${self()})`)}
+),
+
+typed AS (
+  SELECT
+    NULLIF(TRIM(trip_id), '') AS trip_id_raw,
+    SAFE_CAST(SAFE_CAST(trip_id AS FLOAT64) AS INT64) AS trip_id,
+    SAFE.PARSE_DATETIME('%Y-%m-%dT%H:%M:%E*S', start_time) AS start_datetime,
+    SAFE.PARSE_DATETIME('%Y-%m-%dT%H:%M:%E*S', stop_time) AS end_datetime,
+    SAFE_CAST(SAFE_CAST(REPLACE(trip_duration, ',', '') AS FLOAT64) AS INT64) AS source_duration_seconds,
+    SAFE_CAST(from_station_id AS INT64) AS start_station_id,
+    NULLIF(TRIM(from_station_name), '') AS start_station_name,
+    SAFE_CAST(from_latitude AS FLOAT64) AS start_latitude,
+    SAFE_CAST(from_longitude AS FLOAT64) AS start_longitude,
+    SAFE_CAST(to_station_id AS INT64) AS end_station_id,
+    NULLIF(TRIM(to_station_name), '') AS end_station_name,
+    SAFE_CAST(to_latitude AS FLOAT64) AS end_latitude,
+    SAFE_CAST(to_longitude AS FLOAT64) AS end_longitude,
+    NULLIF(TRIM(bike_id), '') AS bike_id,
+    NULLIF(TRIM(user_type), '') AS user_type,
+    NULLIF(TRIM(gender), '') AS gender,
+    SAFE_CAST(SAFE_CAST(birth_year AS FLOAT64) AS INT64) AS birth_year_raw,
+    _source_month AS source_month,
+    _batch_id AS etl_batch_id,
+    _extracted_at AS source_extracted_at,
+    _loaded_at AS source_loaded_at
+  FROM src
+),
+
+enriched AS (
+  SELECT
+    *,
+    ROW_NUMBER() OVER (PARTITION BY trip_id_raw ORDER BY source_loaded_at DESC, start_datetime) AS dup_rank,
+    DATETIME_DIFF(end_datetime, start_datetime, SECOND) AS duration_seconds,
+    EXTRACT(YEAR FROM start_datetime) - birth_year_raw AS age_raw
+  FROM typed
+),
+
+flagged AS (
+  SELECT
+    *,
+    age_raw NOT BETWEEN ${rules.MIN_RIDER_AGE} AND ${rules.MAX_RIDER_AGE} AS is_birth_year_invalid
+  FROM enriched
+)
+
+SELECT
+  FARM_FINGERPRINT(CONCAT(
+    FORMAT_DATE('%Y-%m', source_month), '|', IFNULL(trip_id_raw, '~'), '|', CAST(dup_rank AS STRING)
+  )) AS row_id,
+  trip_id_raw,
+  trip_id,
+  start_datetime,
+  end_datetime,
+  duration_seconds,
+  source_duration_seconds,
+  start_station_id,
+  start_station_name,
+  start_latitude,
+  start_longitude,
+  end_station_id,
+  end_station_name,
+  end_latitude,
+  end_longitude,
+  bike_id,
+  user_type,
+  gender,
+  birth_year_raw,
+  IF(IFNULL(is_birth_year_invalid, FALSE), NULL, birth_year_raw) AS birth_year,
+  IF(IFNULL(is_birth_year_invalid, FALSE), NULL, age_raw) AS age_at_trip,
+  ${rules.ageGroup("IF(IFNULL(is_birth_year_invalid, FALSE), NULL, age_raw)")} AS age_group,
+  CASE
+    WHEN trip_id IS NULL THEN 'MISSING_TRIP_ID'
+    WHEN dup_rank > 1 THEN 'DUPLICATE_TRIP_ID'
+    WHEN start_datetime IS NULL OR end_datetime IS NULL THEN 'MISSING_TIMESTAMP'
+    WHEN start_station_id IS NULL OR end_station_id IS NULL THEN 'MISSING_STATION'
+    WHEN bike_id IS NULL THEN 'MISSING_BIKE'
+    WHEN user_type IS NULL THEN 'MISSING_USER_TYPE'
+    WHEN end_datetime < start_datetime THEN 'END_BEFORE_START'
+    WHEN duration_seconds > ${rules.MAX_TRIP_SECONDS} THEN 'DURATION_OVER_24H'
+  END AS reject_reason,
+  IFNULL(is_birth_year_invalid, FALSE) AS is_birth_year_invalid,
+  IFNULL(ABS(duration_seconds - source_duration_seconds) > ${rules.DURATION_MISMATCH_TOLERANCE_SECONDS}, FALSE) AS is_duration_mismatch,
+  (start_latitude IS NULL OR start_longitude IS NULL OR end_latitude IS NULL OR end_longitude IS NULL) AS is_missing_coordinates,
+  source_month,
+  etl_batch_id,
+  source_extracted_at,
+  source_loaded_at,
+  CURRENT_TIMESTAMP() AS dw_processed_at
+FROM flagged

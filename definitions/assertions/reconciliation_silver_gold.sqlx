@@ -1,0 +1,19 @@
+config {
+  type: "assertion",
+  description: "Każdy poprawny przejazd z silver trafił do fact_trip i fakt nie zawiera przejazdów spoza silver."
+}
+
+WITH silver AS (
+  SELECT DATE_TRUNC(DATE(start_datetime), MONTH) AS trip_month, COUNT(*) AS silver_trips
+  FROM ${ref("trips_clean")}
+  GROUP BY 1
+),
+gold AS (
+  SELECT DATE_TRUNC(start_date, MONTH) AS trip_month, COUNT(*) AS fact_trips
+  FROM ${ref("fact_trip")}
+  GROUP BY 1
+)
+SELECT trip_month, silver_trips, fact_trips
+FROM silver
+FULL OUTER JOIN gold USING (trip_month)
+WHERE IFNULL(silver_trips, 0) != IFNULL(fact_trips, 0)

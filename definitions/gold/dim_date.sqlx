@@ -1,0 +1,37 @@
+config {
+  type: "table",
+  schema: "gold",
+  description: "Wymiar daty (kalendarz). W fakcie występuje w dwóch rolach: data rozpoczęcia i data zakończenia.",
+  columns: {
+    date_key: "Klucz daty RRRRMMDD",
+    day_of_week: "Dzień tygodnia ISO: 1 = poniedziałek, 7 = niedziela",
+    season: "Sezon meteorologiczny"
+  },
+  assertions: {
+    uniqueKey: ["date_key"],
+    nonNull: ["date_key", "full_date"]
+  }
+}
+
+SELECT
+  ${keys.dateKey("d")} AS date_key,
+  d AS full_date,
+  EXTRACT(YEAR FROM d) AS year,
+  EXTRACT(QUARTER FROM d) AS quarter,
+  EXTRACT(MONTH FROM d) AS month,
+  ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec',
+   'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'][OFFSET(EXTRACT(MONTH FROM d) - 1)] AS month_name,
+  FORMAT_DATE('%Y-%m', d) AS year_month,
+  EXTRACT(DAY FROM d) AS day_of_month,
+  EXTRACT(ISOWEEK FROM d) AS iso_week,
+  MOD(EXTRACT(DAYOFWEEK FROM d) + 5, 7) + 1 AS day_of_week,
+  ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'][OFFSET(MOD(EXTRACT(DAYOFWEEK FROM d) + 5, 7))] AS day_name,
+  EXTRACT(DAYOFWEEK FROM d) IN (1, 7) AS is_weekend,
+  CASE
+    WHEN EXTRACT(MONTH FROM d) IN (12, 1, 2) THEN 'Zima'
+    WHEN EXTRACT(MONTH FROM d) IN (3, 4, 5) THEN 'Wiosna'
+    WHEN EXTRACT(MONTH FROM d) IN (6, 7, 8) THEN 'Lato'
+    ELSE 'Jesień'
+  END AS season
+FROM UNNEST(GENERATE_DATE_ARRAY(DATE '${dataform.projectConfig.vars.calendar_start}',
+                                DATE '${dataform.projectConfig.vars.calendar_end}')) AS d

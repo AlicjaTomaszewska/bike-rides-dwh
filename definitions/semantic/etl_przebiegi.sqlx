@@ -1,0 +1,29 @@
+config {
+  type: "view",
+  schema: "semantic",
+  description: "Pytanie 12: przebiegi procesów ETL - tryb, zakres, liczby rekordów, czas trwania i status."
+}
+
+SELECT
+  etl_batch_id AS id_ladowania,
+  dag_id AS proces,
+  CASE load_mode
+    WHEN 'initial' THEN 'Wsad inicjalny'
+    WHEN 'incremental' THEN 'Przyrostowy'
+    WHEN 'full_refresh' THEN 'Pełne odświeżenie'
+    ELSE load_mode
+  END AS tryb_ladowania,
+  month_from AS miesiac_od,
+  month_to AS miesiac_do,
+  load_started_at AS rozpoczecie,
+  load_finished_at AS zakonczenie,
+  ROUND(TIMESTAMP_DIFF(load_finished_at, load_started_at, SECOND) / 60, 1) AS czas_trwania_min,
+  source_record_count AS rekordy_ze_zrodla,
+  bronze_record_count AS rekordy_bronze,
+  inserted_record_count AS rekordy_wstawione,
+  updated_record_count AS rekordy_zaktualizowane,
+  rejected_record_count AS rekordy_odrzucone,
+  duplicate_record_count AS duplikaty,
+  load_status AS status,
+  error_message AS blad
+FROM ${ref("etl_load_audit")}

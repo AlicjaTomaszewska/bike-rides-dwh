@@ -1,0 +1,20 @@
+config {
+  type: "table",
+  schema: "semantic",
+  description: "Pytania 2, 7, 8: popyt i czas przejazdu wg godziny i dnia tygodnia, szczyty w dni robocze. liczba_dni pozwala liczyć średnią liczbę przejazdów na dzień.",
+  assertions: { nonNull: ["godzina_rozpoczecia", "typ_uzytkownika"] }
+}
+
+SELECT
+  rok,
+  dzien_tygodnia_nr,
+  dzien_tygodnia,
+  czy_weekend,
+  godzina_rozpoczecia,
+  pora_dnia,
+  pora_dnia_kolejnosc,
+  czy_godzina_szczytu,
+  typ_uzytkownika,
+  ${measures.select("liczba_przejazdow", "liczba_dni", "sredni_czas_min", "mediana_czasu_min")}
+FROM ${ref("przejazdy")}
+GROUP BY ALL

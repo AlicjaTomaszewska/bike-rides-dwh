@@ -7,3 +7,5 @@ __pycache__/
 credentials/
 airflow/logs/
 ~$*.docx
+.df-credentials.json
+node_modules/

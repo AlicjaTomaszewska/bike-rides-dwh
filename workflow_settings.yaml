@@ -1,0 +1,8 @@
+dataformCoreVersion: 3.3.0
+defaultProject: bikerides-518917
+defaultLocation: europe-central2
+defaultDataset: silver
+defaultAssertionDataset: dq_assertions
+vars:
+  calendar_start: "2013-01-01"
+  calendar_end: "2020-12-31"

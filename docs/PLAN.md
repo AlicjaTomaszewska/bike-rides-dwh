@@ -19,11 +19,29 @@ Brak typu roweru; dane demograficzne tylko dla subskrybentów (~23% braków).
 | Raporty | Streamlit na Cloud Run |
 
 ## Schemat gwiazdy (gold)
-- `fact_trip` – jeden wiersz na przejazd: `trip_id, start_date_key, end_date_key, start_hour, start_station_key,
-  end_station_key, rider_profile_key, bike_key, duration_seconds, source_duration_seconds, rider_age_at_trip,
-  distance_km_straight, is_round_trip, etl_batch_id, loaded_at`
-- `dim_date` (role: data startu i końca), `dim_station` (SCD1), `dim_rider_profile` (user_type × gender × age_group),
-  `dim_bike` (bike_id), `etl_load_audit`
+- `fact_trip` – jeden wiersz na przejazd: `trip_id, start_date_key, end_date_key, start_time_key, end_time_key,
+  start_station_key, end_station_key, rider_profile_key, bike_key, duration_seconds, source_duration_seconds,
+  rider_age_at_trip, distance_km_straight, is_round_trip, etl_batch_id, source_loaded_at, dw_loaded_at`
+- `dim_date` (role: data startu i końca), `dim_time` (godzina, pora dnia, szczyt), `dim_station` (SCD1),
+  `dim_rider_profile` (user_type × gender × age_group), `dim_bike` (bike_id)
+- Klucze zastępcze to deterministyczne hashe (`FARM_FINGERPRINT`) kluczy biznesowych – stabilne przy full refresh.
+- `meta.etl_load_audit` i `meta.load_watermark` – tabele techniczne zapisywane przez Airflow.
+
+## Silver – reguły walidacji
+Odrzucenie (kwarantanna `silver.trips_rejected`): brak trip_id, duplikat trip_id, brak/błędna data, brak stacji,
+brak roweru, brak typu użytkownika, zakończenie przed rozpoczęciem, czas > 24 h.
+Ostrzeżenie (rekord zostaje): rok urodzenia poza wiekiem 16–90 (wyzerowany), czas z dat ≠ czas ze źródła (> 2 min),
+brak współrzędnych.
+
+## Warstwa semantyczna (`semantic`)
+Widok `przejazdy` (fakt + wszystkie wymiary, nazwy biznesowe) oraz marty: `popyt_dzienny` (P1, P3, P8),
+`popyt_godzinowy` (P2, P7, P8), `stacje` (P4, P6), `trasy` (P5), `czas_przejazdu` i `czas_przejazdu_rozklad` (P7),
+`demografia` (P9), `flota` (P10), `jakosc_danych` (P11), `etl_przebiegi` (P12).
+Miary zdefiniowane raz w `includes/measures.js`.
+
+## Asercje Dataform
+Wbudowane (unikalność, nie-null, warunki wierszy) na każdej tabeli oraz własne: integralność referencyjna faktu,
+uzgodnienie liczby rekordów bronze → silver → gold → semantic.
 
 ## Pytania biznesowe
 1. Trend i sezonowość liczby przejazdów (lata, miesiące).

@@ -1,0 +1,21 @@
+config {
+  type: "table",
+  schema: "gold",
+  description: "Wymiar roweru - konkretny egzemplarz floty (źródło nie podaje typu roweru).",
+  columns: {
+    bike_key: "Klucz zastępczy (hash identyfikatora roweru)",
+    bike_id: "Identyfikator roweru w źródle"
+  },
+  assertions: {
+    uniqueKey: ["bike_key"],
+    nonNull: ["bike_key", "bike_id"]
+  }
+}
+
+SELECT
+  ${keys.bikeKey("bike_id")} AS bike_key,
+  bike_id,
+  MIN(DATE(start_datetime)) AS first_trip_date,
+  MAX(DATE(start_datetime)) AS last_trip_date
+FROM ${ref("trips_clean")}
+GROUP BY bike_id

@@ -1,0 +1,6 @@
+config {
+  type: "declaration",
+  schema: "bronze",
+  name: "divvy_trips_raw",
+  description: "Bronze: surowe przejazdy Divvy z API Socrata, ładowane przez Airflow (sql/bronze/load_months.sql)."
+}
