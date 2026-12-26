@@ -9,7 +9,8 @@ function Invoke-Gcloud { gcloud @args --project $PROJECT_ID --quiet; if ($LASTEX
 
 Write-Host "== Enabling APIs"
 Invoke-Gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com `
-    bigquery.googleapis.com dataform.googleapis.com storage.googleapis.com iam.googleapis.com secretmanager.googleapis.com
+    bigquery.googleapis.com dataform.googleapis.com storage.googleapis.com iam.googleapis.com secretmanager.googleapis.com `
+    iamcredentials.googleapis.com
 
 Write-Host "== Artifact Registry"
 gcloud artifacts repositories describe $AR_REPO --location $REGION --project $PROJECT_ID *> $null

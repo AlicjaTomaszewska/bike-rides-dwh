@@ -101,9 +101,9 @@ flowchart LR
   SE --> ST
   GH -->|kod modelu| DF
 
-  AF -.->|"1) uruchamia"| CRJ
-  AF -.->|"2) ładuje"| BR
-  AF -.->|"3) wywołuje workflow"| DF
+  AF -.->|"krok 1: uruchamia"| CRJ
+  AF -.->|"krok 2: ładuje"| BR
+  AF -.->|"krok 3: wywołuje workflow"| DF
   AF -.->|zapisuje| ME
   ME --> SE
 ```
@@ -540,8 +540,63 @@ Asercja to zapytanie zwracające błędne wiersze; jeśli zwróci cokolwiek, prz
 Ładowanie jest **idempotentne**: ponowne wgranie miesiąca nadpisuje plik w GCS, zastępuje miesiąc w bronze,
 a w silver i gold rekordy są aktualizowane przez MERGE (`uniqueKey`), nie dublowane.
 
-Scenariusz pokazu na żywo: okres 07–12.2019 zostaje niezaładowany po wsadzie inicjalnym; podczas prezentacji
-uruchamiamy `divvy_incremental` i pokazujemy przebieg w Airflow, nowy wiersz w audycie i nowy miesiąc w dashboardzie.
+### DAG-i
+
+```mermaid
+flowchart LR
+  subgraph I[divvy_initial_load - ręcznie]
+    i0[bootstrap_tables] --> i1[plan] --> i2[audit_start] --> i3[extract<br/>Cloud Run, N zadań] --> i4[load_bronze] --> i5[dataform_compile] --> i6[dataform_run<br/>full refresh] --> i7[audit_finish]
+  end
+  subgraph N[divvy_incremental - codziennie 6:00]
+    n0[resolve_month<br/>short circuit] --> n1[plan] --> n2[audit_start] --> n3[extract] --> n4[load_bronze] --> n5[dataform_compile] --> n6[dataform_run<br/>przyrostowo] --> n7[audit_finish]
+  end
+  subgraph F[divvy_full_refresh - ręcznie]
+    f1[plan] --> f2[audit_start] --> f3{choose_path}
+    f3 -->|reextract| f4[extract] --> f5[load_bronze] --> f6[dataform_compile]
+    f3 -->|bez ekstrakcji| f7[use_existing_bronze] --> f6
+    f6 --> f8[dataform_run<br/>full refresh] --> f9[audit_finish]
+  end
+```
+
+| Zadanie | Operator | Co robi |
+|---|---|---|
+| `bootstrap_tables` | `BigQueryInsertJobOperator` | `sql/bootstrap.sql` – tworzy tabele bronze i meta, jeśli ich nie ma |
+| `resolve_month` | `@task.short_circuit` | miesiąc po watermarku (lub parametr `month`); sprawdza w API, czy są dane – jeśli nie, pomija resztę runu |
+| `plan` | `@task` | zakres miesięcy, `batch_id`, parametry dla Cloud Run Job |
+| `audit_start` | `@task` | wiersz `RUNNING` w `meta.etl_load_audit` + liczba wierszy faktu przed ładowaniem |
+| `extract` | `CloudRunExecuteJobOperator` | uruchamia `divvy-extract` z `START_MONTH`, `END_MONTH`, `BATCH_ID`, liczbą zadań |
+| `load_bronze` | `BigQueryInsertJobOperator` | `sql/bronze/load_months.sql` dla zakresu z planu |
+| `dataform_compile` | `DataformCreateCompilationResultOperator` | kompiluje model z gałęzi `main` repozytorium GitHub |
+| `dataform_run` | `DataformCreateWorkflowInvocationOperator` | uruchamia workflow (przyrostowo lub full refresh) i czeka na wynik asercji |
+| `audit_finish` | `@task` | liczby rekordów (źródło z manifestów, bronze, wstawione, zaktualizowane, odrzucone, duplikaty), `SUCCESS`, przesunięcie watermarku |
+
+Błąd dowolnego zadania (po ponowieniu) oznacza przebieg w audycie jako `FAILED` z komunikatem błędu (`on_failure_callback`).
+
+Airflow działa lokalnie w Dockerze i łączy się z GCP Twoimi poświadczeniami `gcloud`, podszywając się
+(impersonation) pod konto `sa-airflow` – bez kluczy kont serwisowych.
+
+### Wynik wsadu inicjalnego (06.2013–06.2019)
+
+| Miara | Wartość |
+|---|---|
+| Rekordy ze źródła (manifesty) | 18 897 968 |
+| Rekordy w bronze | 18 897 968 |
+| Przejazdy w `fact_trip` | 18 895 911 |
+| Odrzucone (kwarantanna) | 2 057 – w tym 2 039 przejazdów > 24 h i 18 z końcem przed początkiem |
+| Czas całego runu | 7 min (8 równoległych zadań Cloud Run) |
+
+### Scenariusz pokazu na żywo
+
+Po wsadzie inicjalnym okres 07–12.2019 nie jest załadowany (watermark = 2019-06).
+
+1. Pokaż dashboard / `semantic.etl_przebiegi` – dane kończą się na czerwcu 2019.
+2. W Airflow (http://localhost:8080) uruchom `divvy_incremental` (Trigger) – bez parametrów sam wybierze 2019-07.
+3. Pokaż w widoku Graph kolejne zadania: ekstrakcja w Cloud Run, bronze, Dataform, audyt (ok. 2–3 min).
+4. Pokaż nowy wiersz w `semantic.etl_przebiegi` (rekordy ze źródła = bronze = wstawione) i lipiec 2019 w dashboardzie.
+5. Opcjonalnie: `divvy_full_refresh` – przebudowa całej hurtowni z bronze w kilka minut, liczby się nie zmieniają.
+
+`divvy_incremental` ma harmonogram codziennie o 6:00, ale jest wstrzymany (paused) – włącz go tylko,
+jeśli chcesz, żeby sam dogrywał kolejne miesiące.
 
 ---
 
@@ -573,7 +628,14 @@ bike-rides-dwh/
 │   ├── deploy_extract.ps1       # build + deploy Cloud Run Job
 │   ├── setup_dataform.ps1       # repozytorium Dataform podpięte pod GitHub
 │   └── dataform_local.ps1       # Dataform CLI w Dockerze
-├── dags/                        # (etap 3) DAG-i Airflow
+├── airflow/
+│   ├── docker-compose.yaml      # lokalny Airflow 3 + Postgres
+│   └── watch_run.ps1            # podgląd stanu ostatniego runu w terminalu
+├── dags/                        # DAG-i Airflow
+│   ├── divvy_common.py          # konfiguracja, wspólne zadania i operatory
+│   ├── divvy_initial_load.py
+│   ├── divvy_incremental.py
+│   └── divvy_full_refresh.py
 ├── dashboard/                   # (etap 4) aplikacja Streamlit
 └── docs/PLAN.md                 # plan projektu
 ```
@@ -597,21 +659,31 @@ gcloud auth application-default login
 Get-Content sql\bootstrap.sql -Raw | bq --project_id bikerides-518917 query --use_legacy_sql=false --location europe-central2
 .\infra\setup_dataform.ps1          # pyta o token GitHub (Contents: Read and write)
 
-# 2. ekstrakcja zakresu miesięcy (4 zadania równolegle)
+# 2. Airflow (UI: http://localhost:8080, bez logowania)
+docker compose -f airflow/docker-compose.yaml up -d
+#    w UI: włącz i uruchom divvy_initial_load (parametry: month_from, month_to, parallel_tasks)
+.\airflow\watch_run.ps1 divvy_initial_load        # podgląd postępu w terminalu
+docker compose -f airflow/docker-compose.yaml down  # zatrzymanie
+```
+
+Zmiany w modelu Dataform trzeba wypchnąć na GitHub (`main`) – Airflow kompiluje model z repozytorium.
+
+Ręczne wykonanie tych samych kroków bez Airflow:
+
+```powershell
+# ekstrakcja zakresu miesięcy (4 zadania równolegle)
 gcloud run jobs execute divvy-extract --region europe-central2 --project bikerides-518917 `
   --update-env-vars "START_MONTH=2019-01,END_MONTH=2019-06,BATCH_ID=manual_2019h1" --tasks 4 --wait
 
-# 3. GCS → bronze
+# GCS → bronze
 Get-Content sql\bronze\load_months.sql -Raw | bq --project_id bikerides-518917 query --use_legacy_sql=false `
   --location europe-central2 --parameter "month_from:DATE:2019-01-01" --parameter "month_to:DATE:2019-06-01"
 
-# 4. transformacje Dataform (lokalnie, przez Docker)
+# transformacje Dataform (lokalnie, przez Docker)
 .\infra\dataform_local.ps1 compile
 .\infra\dataform_local.ps1 run                    # przyrostowo
 .\infra\dataform_local.ps1 run --full-refresh     # od zera
 ```
-
-Kroki 2–4 docelowo wykonuje Airflow.
 
 Koszty: brak stałych opłat (bez Cloud Composera); ekstrakcja i BigQuery mieszczą się praktycznie w darmowych limitach.
 Na projekcie ustawiony jest budżet 80 zł z alertami 50/90/100%.
@@ -623,7 +695,7 @@ Na projekcie ustawiony jest budżet 80 zł z alertami 50/90/100%.
 | Etap | Status |
 |---|---|
 | 1. Infrastruktura GCP + Cloud Run Job ekstrakcji | ✅ gotowe |
-| 2. Dataform: silver, gold, semantic, asercje | ✅ gotowe (przetestowane na 06–08.2013) |
-| 3. Airflow: 3 DAG-i, wsad inicjalny | ⏳ w realizacji |
+| 2. Dataform: silver, gold, semantic, asercje | ✅ gotowe |
+| 3. Airflow: 3 DAG-i, wsad inicjalny 06.2013–06.2019 | ✅ gotowe |
 | 4. Dashboard Streamlit na Cloud Run | ⏳ planowane |
 | 5. Dokumentacja i próba prezentacji | ⏳ planowane |
