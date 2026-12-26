@@ -1,6 +1,8 @@
 # One-time GCP setup: APIs, landing bucket, BigQuery datasets, service accounts and IAM.
 # Safe to re-run. Requires billing to be enabled on the project.
-$ErrorActionPreference = "Stop"
+# Native-command stderr must not abort the script (gcloud writes progress and "not found" there);
+# failures are detected via $LASTEXITCODE instead.
+$ErrorActionPreference = "Continue"
 . "$PSScriptRoot\config.ps1"
 
 function Invoke-Gcloud { gcloud @args --project $PROJECT_ID --quiet; if ($LASTEXITCODE) { throw "gcloud $args failed" } }
@@ -61,7 +63,9 @@ foreach ($role in "roles/bigquery.jobUser", "roles/bigquery.dataEditor") {
 }
 $projectNumber = gcloud projects describe $PROJECT_ID --format "value(projectNumber)"
 $dataformAgent = "service-$projectNumber@gcp-sa-dataform.iam.gserviceaccount.com"
-Invoke-Gcloud beta services identity create --service dataform.googleapis.com | Out-Null
+$token = gcloud auth print-access-token
+Invoke-RestMethod -Method Post -Headers @{ Authorization = "Bearer $token" } `
+    -Uri "https://serviceusage.googleapis.com/v1beta1/projects/$PROJECT_ID/services/dataform.googleapis.com:generateServiceIdentity" | Out-Null
 foreach ($role in "roles/iam.serviceAccountTokenCreator", "roles/iam.serviceAccountUser") {
     Invoke-Gcloud iam service-accounts add-iam-policy-binding $SA_DATAFORM --member "serviceAccount:$dataformAgent" --role $role | Out-Null
 }

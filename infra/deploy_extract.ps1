@@ -1,5 +1,5 @@
 # Builds the extract image with Cloud Build and deploys it as a Cloud Run Job.
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"
 . "$PSScriptRoot\config.ps1"
 
 $image = "$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPO/${EXTRACT_JOB}:latest"
@@ -19,4 +19,4 @@ gcloud run jobs deploy $EXTRACT_JOB `
     --tasks 1
 if ($LASTEXITCODE) { throw "deploy failed" }
 
-Write-Host "Test run: gcloud run jobs execute $EXTRACT_JOB --region $REGION --project $PROJECT_ID --update-env-vars START_MONTH=2013-06,END_MONTH=2013-06 --wait"
+Write-Host "Test run: gcloud run jobs execute $EXTRACT_JOB --region $REGION --project $PROJECT_ID --update-env-vars `"START_MONTH=2013-06,END_MONTH=2013-06`" --wait"
