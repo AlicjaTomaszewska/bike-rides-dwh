@@ -70,6 +70,10 @@ foreach ($role in "roles/iam.serviceAccountTokenCreator", "roles/iam.serviceAcco
     Invoke-Gcloud iam service-accounts add-iam-policy-binding $SA_DATAFORM --member "serviceAccount:$dataformAgent" --role $role | Out-Null
 }
 
+# Local Airflow runs with your gcloud credentials and impersonates sa-airflow (no service account keys).
+$me = gcloud config get-value account 2>$null
+Invoke-Gcloud iam service-accounts add-iam-policy-binding $SA_AIRFLOW --member "user:$me" --role roles/iam.serviceAccountTokenCreator | Out-Null
+
 Grant-ProjectRole "serviceAccount:$SA_DASHBOARD" "roles/bigquery.jobUser"
 Grant-ProjectRole "serviceAccount:$SA_DASHBOARD" "roles/bigquery.dataViewer"
 

@@ -97,14 +97,14 @@ flowchart LR
   GCS -->|tabela zewnętrzna + INSERT| BR
   BR --> DF
   DF --> SI --> GO --> SE
-  DF -.asercje.-> DQ
+  DF -.->|asercje| DQ
   SE --> ST
   GH -->|kod modelu| DF
 
-  AF -.1. uruchamia.-> CRJ
-  AF -.2. ładuje.-> BR
-  AF -.3. wywołuje workflow.-> DF
-  AF -.zapisuje.-> ME
+  AF -.->|"1) uruchamia"| CRJ
+  AF -.->|"2) ładuje"| BR
+  AF -.->|"3) wywołuje workflow"| DF
+  AF -.->|zapisuje| ME
   ME --> SE
 ```
 
